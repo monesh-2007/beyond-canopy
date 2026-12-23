@@ -15,6 +15,7 @@ from typing import Any
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from backend.config import CLEANED_DATA_DIR, MODEL_READY_DIR, PROJECT_ROOT, REPORTS_DIR
 from backend.ranking.audit_ranker import (
@@ -23,6 +24,7 @@ from backend.ranking.audit_ranker import (
 )
 
 MODELING_DIR = PROJECT_ROOT / "data" / "modeling"
+FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
 
 app = FastAPI(
     title="Ghost Population Intelligence API",
@@ -271,3 +273,35 @@ def trajectories(
         "total_matching": int(len(df)),
         "items": df.head(limit).to_dict(orient="records"),
     }
+
+
+def _frontend_response(frontend_path: str = "") -> FileResponse:
+    if not FRONTEND_DIST_DIR.is_dir():
+        raise HTTPException(status_code=404, detail="Frontend build is not available.")
+
+    frontend_root = FRONTEND_DIST_DIR.resolve()
+    requested_file = (frontend_root / frontend_path).resolve()
+    try:
+        requested_file.relative_to(frontend_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Not found.") from exc
+
+    if requested_file.is_file():
+        return FileResponse(requested_file)
+
+    index_file = frontend_root / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(status_code=404, detail="Frontend entry point is not available.")
+    return FileResponse(index_file)
+
+
+@app.get("/", include_in_schema=False)
+def frontend_index() -> FileResponse:
+    return _frontend_response()
+
+
+@app.get("/{frontend_path:path}", include_in_schema=False)
+def frontend_route(frontend_path: str) -> FileResponse:
+    if frontend_path == "api" or frontend_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not found.")
+    return _frontend_response(frontend_path)

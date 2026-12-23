@@ -82,3 +82,24 @@ python -m tests.test_pipeline
 4. **Detector score anomalies:** `model_score` includes 263 percentage-formatted strings (converted to `[0, 1]`), 112 values of `-0.12`, and 88 values of `1.14` (preserved in `*_raw`, flagged, and set to `NaN` in cleaned numeric column).
 5. **Survey duration anomalies:** 19 unique surveys have `active_minutes = -5` (set to `NaN`, raw preserved & flagged), 15 have `active_minutes > scheduled_minutes` (retained & flagged), and 443 have `active_minutes = 0` (all 4,430 corresponding detector rows have missing `reported_detection`, classified as `missing_zero_effort`).
 6. **Audit budget constraint:** No verification budget limit has been provided yet for downstream site ranking.
+
+---
+
+## Deploy to Render
+
+This repository includes a Render Blueprint and Dockerfile that build the React
+frontend and serve it alongside the FastAPI backend in one web service. The UI
+and `/api` endpoints share the same origin, and direct navigation to frontend
+routes is supported.
+
+1. Push `render.yaml`, `Dockerfile`, and the related source changes to the
+   repository's `main` branch.
+2. In Render, choose **New → Blueprint**, select `monesh-2007/beyond-canopy`,
+   and deploy the `beyond-canopy` service.
+3. Wait for the build and open the `.onrender.com` URL shown in the service
+   dashboard.
+
+The Blueprint uses Render's free web-service plan. Free instances may sleep,
+and their local filesystem is ephemeral. The image includes the cleaned and
+modeled outputs plus the frontend assets; it excludes source datasets and
+isolated reference labels.

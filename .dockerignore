@@ -1,0 +1,13 @@
+.git
+.pytest_cache
+__pycache__
+*.py[cod]
+.env
+.env.*
+frontend/node_modules
+frontend/dist
+data/raw
+data/auth_sessions.sqlite3*
+data/cleaned/reference_occupancy_isolated.csv
+datasets
+tests

@@ -103,3 +103,22 @@ The Blueprint uses Render's free web-service plan. Free instances may sleep,
 and their local filesystem is ephemeral. The image includes the cleaned and
 modeled outputs plus the frontend assets; it excludes source datasets and
 isolated reference labels.
+
+### Configure the sign-in account
+
+The private dashboard and data API require one configured account; public
+informational pages remain accessible. Generate the password hash locally from
+the repository root. The password prompt does not echo the entered password:
+
+```powershell
+python -m backend.auth
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+In the Render service's **Environment** settings, set `AUTH_EMAIL` to your
+login email, `AUTH_PASSWORD_HASH` to the first command's output, and
+`AUTH_SECRET_KEY` to the second command's output. Keep these values private.
+`AUTH_COOKIE_SECURE` is already set to `true` by the Blueprint. Save the
+variables and redeploy; the home and analysis pages will then redirect to
+`/login` until you sign in. Sessions expire after eight hours. On the free
+plan, sessions may also be cleared when the instance restarts.

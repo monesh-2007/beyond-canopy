@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { useAuth } from './AuthContext';
 
 const EcologicalDataContext = createContext(null);
 
 export function EcologicalDataProvider({ children }) {
+  const { authenticated, loading: authLoading } = useAuth();
   const [overview, setOverview] = useState(null);
   const [coefficients, setCoefficients] = useState(null);
   const [rankingData, setRankingData] = useState(null);
@@ -24,6 +26,17 @@ export function EcologicalDataProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    if (authLoading) return undefined;
+    if (!authenticated) {
+      setOverview(null);
+      setCoefficients(null);
+      setRankingData(null);
+      setSelectedSiteId(null);
+      setApiError(null);
+      setLoadingOverview(false);
+      setLoadingRank(false);
+      return undefined;
+    }
     let cancelled = false;
     setLoadingOverview(true);
     Promise.all([api.getOverview(), api.getCoefficients()])
@@ -43,9 +56,10 @@ export function EcologicalDataProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authLoading, authenticated]);
 
   useEffect(() => {
+    if (authLoading || !authenticated) return undefined;
     let cancelled = false;
     setLoadingRank(true);
     api
@@ -65,7 +79,7 @@ export function EcologicalDataProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [budget, regionFilter]);
+  }, [authLoading, authenticated, budget, regionFilter]);
 
   const value = {
     overview,

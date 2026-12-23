@@ -8,14 +8,29 @@ Run with:
 from __future__ import annotations
 
 import json
+import hmac
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+
+from backend.auth import (
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    AuthConfigurationError,
+    clear_login_attempts,
+    create_session,
+    get_auth_settings,
+    is_session_valid,
+    revoke_session,
+    start_login_attempt,
+    verify_password,
+)
 
 from backend.config import CLEANED_DATA_DIR, MODEL_READY_DIR, PROJECT_ROOT, REPORTS_DIR
 from backend.ranking.audit_ranker import (
@@ -47,6 +62,104 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+@app.middleware("http")
+async def require_authenticated_api(request: Request, call_next):
+    path = request.url.path
+    if (
+        path.startswith("/api/")
+        and not path.startswith("/api/auth/")
+        and request.method != "OPTIONS"
+    ):
+        try:
+            settings = get_auth_settings()
+            authenticated = is_session_valid(
+                request.cookies.get(SESSION_COOKIE_NAME), settings
+            )
+        except AuthConfigurationError as exc:
+            return JSONResponse(status_code=503, content={"detail": str(exc)})
+        if not authenticated:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Authentication required."},
+            )
+    return await call_next(request)
+
+
+@app.post("/api/auth/login")
+def login(
+    payload: LoginRequest, request: Request, response: Response
+) -> dict[str, bool]:
+    try:
+        settings = get_auth_settings()
+    except AuthConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    client_ip = request.client.host if request.client else "unknown"
+    if not start_login_attempt(settings, client_ip):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many sign-in attempts. Please try again later.",
+        )
+
+    try:
+        password_matches = verify_password(payload.password, settings.password_hash)
+    except AuthConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if not (
+        hmac.compare_digest(payload.email.strip().casefold(), settings.email.casefold())
+        and password_matches
+    ):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    session_id, expires_at = create_session(settings)
+    clear_login_attempts(settings, client_ip)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=session_id,
+        max_age=SESSION_TTL_SECONDS,
+        expires=expires_at,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/api",
+    )
+    return {"authenticated": True}
+
+
+@app.get("/api/auth/session")
+def auth_session(request: Request) -> dict[str, bool]:
+    try:
+        settings = get_auth_settings()
+        authenticated = is_session_valid(
+            request.cookies.get(SESSION_COOKIE_NAME), settings
+        )
+    except AuthConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"authenticated": authenticated}
+
+
+@app.post("/api/auth/logout", status_code=204)
+def logout(request: Request, response: Response) -> None:
+    try:
+        settings = get_auth_settings()
+    except AuthConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    revoke_session(request.cookies.get(SESSION_COOKIE_NAME), settings)
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/api",
+    )
 
 
 @lru_cache(maxsize=1)
